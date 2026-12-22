@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 199309L
+
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -8,8 +10,8 @@
 #include <unistd.h>
 
 typedef struct {
-    char *column;
-    size_t len;
+    char *characters;
+    size_t trail_len;
     uint8_t *indexes;
 } Trail;
 
@@ -39,9 +41,22 @@ void exit_alt_screen(void) {
     fflush(stdout);
 }
 
+void render(char *grid, struct winsize w) {
+    for (int row = 0; row < w.ws_row; row++) {
+        for (int col = 0; col < w.ws_col; col++) {
+            putchar(grid[row * w.ws_col + col]);
+        }
+
+        if (row != w.ws_row - 1) {
+            putchar('\n');
+        }
+    }
+}
+
 void fill_col_rand(char *col, size_t len) {
     for (size_t i = 0; i < len; i++) {
         col[i] = rand() % (122 - 33) + 33;
+        // col[i] = i + ;
     }
 }
 
@@ -55,7 +70,7 @@ int main(void) {
     struct winsize w;
     ioctl(STDOUT_FILENO, TIOCGWINSZ, &w);
 
-    char *grid;
+    char *grid = NULL;
 
     srand(time(NULL));
 
@@ -63,7 +78,8 @@ int main(void) {
     int calc_i = 0;
     int calc_j = 0;
 
-    Trail *trails = malloc(0);
+    Trail *trails = NULL;
+    size_t n_trail;
 
     while (keep_running) {
         if (resized) {
@@ -88,59 +104,86 @@ int main(void) {
 
             memset(grid, ' ', new_size);
 
-            size_t n_trail = w.ws_col / 2;
-            trails = realloc(trails, sizeof(trails[0]) * n_trail);
-            printf("ws_col: %c, trails %zu\n", w.ws_col, n_trail);
+            n_trail = w.ws_col / 2;
+            Trail *new_trails;
+            new_trails = realloc(trails, sizeof(*trails) * n_trail);
+
+            if (new_trails == NULL) {
+                free(trails);
+                free(grid);
+                return 1;
+            }
+            trails = new_trails;
 
             // // Generate random trails
-            // for (size_t i = 0; i < n_trail; i++) {
-            //     size_t col_len = w.ws_row;
-            //     char characters[col_len];
-            //     fill_col_rand(characters, col_len);
-            //
-            //     size_t trail_len = rand() % 10;
-            //     uint8_t indexes[trail_len];
-            //
-            //     for (size_t i = 0; i < trail_len; i++) {
-            //         indexes[i] = i;
-            //     }
-            //
-            //     trails[i] = (Trail){characters, trail_len, indexes};
-            // }
-            //
-            // // Setup grid
-            // for (size_t row = 0; row < w.ws_row; row++) {
-            //     for (size_t col = 0; col < w.ws_col; col++) {
-            //         if (row <= trails[col].len && col % 2 == 0) {
-            //             char c = trails->column[trails[col].indexes[row]];
-            //             grid[row * w.ws_col + col] = c;
-            //         }
-            //     }
-            // }
+            for (size_t i = 0; i < n_trail; i++) {
+                size_t col_len = w.ws_row;
+                size_t trail_len = (rand() % 10) + 1;
+
+                trails[i].characters = malloc(col_len * sizeof(char));
+                trails[i].indexes = malloc(trail_len * sizeof(uint8_t));
+
+                if (trails[i].characters == NULL || (trail_len > 0 && trails[i].indexes == NULL)) {
+                    // Handle allocation failure
+                }
+
+                trails[i].trail_len = trail_len;
+
+                fill_col_rand(trails[i].characters, col_len);
+
+                for (size_t j = 0; j < trail_len; j++) {
+                    trails[i].indexes[j] = j;
+                }
+            }
+
+            // Setup grid
+            for (size_t row = 0; row < w.ws_row; row++) {
+                for (size_t col = 0; col < w.ws_col; col++) {
+                    if (row < trails[col / 2].trail_len && col % 2 == 0) {
+                        char c = trails[col / 2].characters[trails[col / 2].indexes[row]];
+                        grid[row * w.ws_col + col] = c;
+                    }
+                }
+            }
+        }
+
+        for (size_t col = 0; col < n_trail; col++) {
+            for (size_t row = 0; row < trails[col].trail_len; row++) {
+                trails[col].indexes[row] += 1;
+            }
+        }
+
+        // Setup grid
+        for (size_t row = 0; row < w.ws_row; row++) {
+            for (size_t col = 0; col < w.ws_col; col++) {
+                if (row < trails[col / 2].trail_len && col % 2 == 0) {
+                    char c = trails[col / 2].characters[trails[col / 2].indexes[row]];
+                    grid[row * w.ws_col + col] = c;
+                }
+            }
         }
 
         calc_i = count % w.ws_row;
         calc_j = count / w.ws_row;
 
         // Render
-        for (int row = 0; row < w.ws_row; row++) {
-            for (int col = 0; col < w.ws_col; col++) {
-                putchar(grid[row * w.ws_col + col]);
-            }
-
-            if (row != w.ws_row - 1) {
-                putchar('\n');
-            }
-        }
+        render(grid, w);
 
         fflush(stdout);
 
         count += 1;
         while (keep_running && !resized) {
-            usleep(100000);
+            nanosleep(&(struct timespec){.tv_nsec = 10000}, NULL);
         }
         printf("\033[0;0H");
     }
+
+    free(grid);
+    for (size_t i = 0; i < n_trail; i++) {
+        free(trails[i].characters);
+        free(trails[i].indexes);
+    }
+    free(trails);
     // exit_alt_screen();
     return 0;
 }
