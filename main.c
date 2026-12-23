@@ -13,6 +13,7 @@ typedef struct {
     char *characters;
     size_t len;
     size_t head_idx;
+    int active;
 } Trail;
 
 // Global flag to safely exit the loop on Ctrl+C
@@ -44,6 +45,12 @@ void exit_alt_screen(void) {
 void render(char *grid, struct winsize w) {
     for (int row = 0; row < w.ws_row; row++) {
         for (int col = 0; col < w.ws_col; col++) {
+            if (col == w.ws_col / 2) {
+                printf("\033[38;5;82m");
+                putchar(grid[row * w.ws_col + col]);
+                printf("\033[0m");
+                continue;
+            }
             putchar(grid[row * w.ws_col + col]);
         }
 
@@ -57,19 +64,12 @@ void setup_grid(char *grid, Trail *trails, struct winsize w) {
     for (size_t col = 0; col < w.ws_col; col += 2) {
         Trail trail = trails[col / 2];
 
-        size_t head = trail.head_idx;
-        size_t tail = head >= trail.len - 1 ? head - (trail.len - 1) : 0;
+        size_t start = (trail.head_idx < trail.len) ? 0 : trail.head_idx - trail.len + 1;
 
-        size_t end = head < w.ws_row ? head : w.ws_row - 1;
+        size_t end = (trail.head_idx <= w.ws_row) ? trail.head_idx : w.ws_row;
 
-        if (tail >= w.ws_row) {
-            continue;
-        }
-
-        for (size_t row = tail; row <= end; row++) {
-            size_t char_idx = row - (head >= trail.len - 1 ? head - (trail.len - 1) : 0);
-
-            grid[row * w.ws_col + col] = trail.characters[char_idx];
+        for (size_t row = start; row < end; row++) {
+            grid[row * w.ws_col + col] = trail.characters[row];
         }
     }
 }
@@ -135,28 +135,37 @@ int main(void) {
             // // Generate random trails
             for (size_t i = 0; i < n_trail; i++) {
                 size_t col_len = w.ws_row;
-                size_t len = rand() % (15 - 3) + 3;
+                size_t len = rand() % (15 - 4) + 4;
 
                 trails[i].characters = malloc(col_len * sizeof(char));
-                trails[i].head_idx = rand() % w.ws_row;
+                trails[i].head_idx = 0;
 
                 if (trails[i].characters == NULL || len > 0) {
                     // Handle allocation failure
                 }
 
                 trails[i].len = len;
-
                 fill_col_rand(trails[i].characters, col_len);
+
+                trails[i].active = 0;
             }
-            setup_grid(grid, trails, w);
         }
 
         memset(grid, ' ', grid_size);
         setup_grid(grid, trails, w);
 
         for (size_t col = 0; col < n_trail; col++) {
-            if (trails[col].head_idx < w.ws_row) {
+            if (trails[col].head_idx >= w.ws_row + trails[col].len) {
+                trails[col].active = 0;
+                trails[col].head_idx = 0;
+            } else if (trails[col].active) {
                 trails[col].head_idx++;
+            } else {
+                // Activate in a 1/5 probability
+                int random = rand() % 5;
+                if (random == 0) {
+                    trails[col].active = 1;
+                }
             }
         }
 
