@@ -9,6 +9,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#define TRAIL_LEN_MIN 3
+#define TRAIL_LEN_MAX 15
+
 typedef struct {
     char *characters;
     size_t len;
@@ -45,13 +48,15 @@ void exit_alt_screen(void) {
 void render(char *grid, struct winsize w) {
     for (int row = 0; row < w.ws_row; row++) {
         for (int col = 0; col < w.ws_col; col++) {
-            if (col == w.ws_col / 2) {
+            char c = grid[row * w.ws_col + col];
+
+            if (row + 1 < w.ws_row && grid[(row + 1) * w.ws_col + col] == ' ') {
+                printf("\033[37m");
+            } else {
                 printf("\033[38;5;82m");
-                putchar(grid[row * w.ws_col + col]);
-                printf("\033[0m");
-                continue;
             }
-            putchar(grid[row * w.ws_col + col]);
+
+            putchar(c);
         }
 
         if (row != w.ws_row - 1) {
@@ -99,6 +104,7 @@ int main(void) {
     size_t grid_size;
 
     while (keep_running) {
+
         if (resized) {
             resized = 0;
 
@@ -135,7 +141,7 @@ int main(void) {
             // // Generate random trails
             for (size_t i = 0; i < n_trail; i++) {
                 size_t col_len = w.ws_row;
-                size_t len = rand() % (15 - 4) + 4;
+                size_t len = rand() % (TRAIL_LEN_MAX - TRAIL_LEN_MIN + 1) + TRAIL_LEN_MIN;
 
                 trails[i].characters = malloc(col_len * sizeof(char));
                 trails[i].head_idx = 0;
@@ -158,11 +164,14 @@ int main(void) {
             if (trails[col].head_idx >= w.ws_row + trails[col].len) {
                 trails[col].active = 0;
                 trails[col].head_idx = 0;
+                trails[col].len = rand() % (TRAIL_LEN_MAX - TRAIL_LEN_MIN + 1) + TRAIL_LEN_MIN;
+
+                fill_col_rand(trails[col].characters, w.ws_row);
             } else if (trails[col].active) {
                 trails[col].head_idx++;
             } else {
-                // Activate in a 1/5 probability
-                int random = rand() % 5;
+                // Activate in a 1/7 probability
+                int random = rand() % 7;
                 if (random == 0) {
                     trails[col].active = 1;
                 }
@@ -175,8 +184,9 @@ int main(void) {
         fflush(stdout);
 
         if (keep_running && !resized) {
-            nanosleep(&(struct timespec){.tv_nsec = 1e8}, NULL);
+            nanosleep(&(struct timespec){.tv_nsec = 7e7}, NULL);
         }
+
         printf("\033[0;0H");
     }
 
